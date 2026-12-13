@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DS4 Controller · Quick Config</title>
+<style>
+:root{color-scheme:dark;--bg:#10151d;--panel:#192330;--line:#2b3a4c;--text:#edf3fa;--muted:#9aabbd;--accent:#79b8ff;--ok:#72d6a0;--bad:#ff8d8d}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 20% 0,#1c2b3d 0,transparent 38%),var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:760px;margin:40px auto;padding:0 18px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:24px}.tag{font-size:12px;color:var(--accent);border:1px solid #365675;border-radius:99px;padding:5px 10px}
+h1{font-size:25px;margin:0}p{color:var(--muted);margin:7px 0 0}.card{background:color-mix(in srgb,var(--panel) 94%,transparent);border:1px solid var(--line);border-radius:18px;padding:22px;margin:14px 0;box-shadow:0 12px 36px #0002}
+.row{display:flex;justify-content:space-between;align-items:center;gap:16px}.label{font-weight:650}.sub{font-size:13px;color:var(--muted);margin-top:3px}
+button{border:0;border-radius:11px;background:var(--accent);color:#0b1724;font-weight:700;padding:11px 16px;cursor:pointer}button.secondary{background:#2b3b4d;color:var(--text)}button:disabled{opacity:.45;cursor:not-allowed}
+input[type=range]{width:100%;accent-color:var(--accent);margin:18px 0 8px}.switch{width:48px;height:28px;appearance:none;background:#435367;border-radius:30px;position:relative;cursor:pointer;flex:none}.switch:checked{background:#368c68}.switch:before{content:"";position:absolute;width:20px;height:20px;top:4px;left:4px;border-radius:50%;background:white;transition:.15s}.switch:checked:before{left:24px}
+#status{font-size:13px;color:var(--muted);min-height:22px;margin-top:12px}#status.ok{color:var(--ok)}#status.err{color:var(--bad)}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}.value{font-variant-numeric:tabular-nums;color:var(--accent);font-weight:700}.foot{font-size:12px;color:var(--muted);margin:20px 4px}
+</style></head>
+<body><main>
+<div class="top"><div><h1>Controller Config</h1><p>CH32V307 · 8KHz DS4 手柄快速设置</p></div><span class="tag">WEB CONFIG</span></div>
+<section class="card">
+ <div class="row"><div><div class="label">设备连接</div><div class="sub">连接后可实时读取和修改手柄参数</div></div><button id="connect">连接手柄</button></div>
+ <div id="status">尚未连接。请使用桌面版 Chrome 或 Edge。</div>
+</section>
+<section class="card">
+ <div class="row"><div><div class="label">低延迟自适应滤波</div><div class="sub">抑制微小 ADC 抖动；超过门限的移动立即通过</div></div><input id="enabled" class="switch" type="checkbox" disabled></div>
+ <div style="margin-top:22px"><div class="row"><div><div class="label">噪声门限</div><div class="sub">数值越大，越多微小变化会被抑制</div></div><span class="value" id="gateValue">2 counts</span></div>
+ <input id="gate" type="range" min="0" max="32" step="1" value="2" disabled></div>
+ <div class="actions"><button id="apply" disabled>应用并保存</button><button id="reboot" class="secondary" disabled>重启回游戏模式</button></div>
+</section>
+<div class="foot">配置通过 USB CDC / MSP 写入主板。应用并保存后立即生效并写入板载 Flash。烧录固件请使用项目配置器的固件升级页；新板增加 BL 键后可按住 BL 上电进入 ROM ISP。</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const CMD={GET:0x10,SET:0x11,SAVE:0x12,REBOOT:0x04};
+const GROUP_FILTER=16;
+let port=null,reader=null,writer=null,buffer=[],pending=null,connected=false;
+function status(msg,kind=""){ $("status").textContent=msg;$("status").className=kind; }
+function frame(cmd,payload=[]){let crc=payload.length^cmd;for(const b of payload)crc^=b;return new Uint8Array([0x24,0x4d,0x3c,payload.length,cmd,...payload,crc]);}
+function parse(){while(buffer.length>=6){let i=buffer.indexOf(0x24);if(i<0){buffer=[];return;}if(i)buffer.splice(0,i);if(buffer[1]!==0x4d){buffer.shift();continue;}if(buffer[2]!==0x3e&&buffer[2]!==0x21){buffer.shift();continue;}const n=buffer[3],total=n+6;if(buffer.length<total)return;const pkt=buffer.splice(0,total);let crc=0;for(let k=3;k<total-1;k++)crc^=pkt[k];if(crc!==pkt[total-1])continue;if(pending&&pkt[4]===pending.cmd){const p=pending;pending=null;clearTimeout(p.timer);p.resolve(pkt.slice(5,-1));}}}
+async function request(cmd,payload=[]){if(!writer)throw Error("串口未连接");if(pending)throw Error("设备正在处理上一条命令");const result=new Promise((resolve,reject)=>{pending={cmd,resolve,reject,timer:setTimeout(()=>{pending=null;reject(Error("设备响应超时"));},2500)};});await writer.write(frame(cmd,payload));return result;}
+async function readLoop(){try{while(connected){const {value,done}=await reader.read();if(done)break;for(const b of value)buffer.push(b);parse();}}catch(e){if(connected)status("USB 读取中断："+e.message,"err");}}
+async function switchToCdc(){if(!("hid"in navigator))throw Error("当前浏览器不支持 WebHID，请使用桌面 Chrome/Edge");let dev=(await navigator.hid.getDevices()).find(d=>d.vendorId===0x054c&&d.productId===0x09cc&&d.collections.some(c=>c.usagePage===0xfff0&&c.usage===0x40));if(!dev){const ds=await navigator.hid.requestDevice({filters:[{vendorId:0x054c,productId:0x09cc,usagePage:0xfff0,usage:0x40}]});dev=ds[0];}if(!dev)throw Error("未选择手柄");await dev.open();const payload=new Uint8Array(63);payload.set([0x50,0x31,0x4e,0x4b,0x43,0x44,0x43,0x21]);await dev.sendFeatureReport(0xf0,payload);await dev.close();}
+async function connect(){if(!("serial"in navigator))throw Error("浏览器不支持 Web Serial，请使用桌面 Chrome/Edge");status("正在切换到配置模式…");await switchToCdc();await new Promise(r=>setTimeout(r,900));port=await navigator.serial.requestPort({filters:[{usbVendorId:0x0331,usbProductId:0x0001}]});await port.open({baudRate:115200});writer=port.writable.getWriter();reader=port.readable.getReader();connected=true;readLoop();const p=await request(CMD.GET,[GROUP_FILTER]);if(p.length<6||p[0]!==GROUP_FILTER)throw Error("固件不支持 Group 16，请先升级本项目固件");$("enabled").checked=p[2]!==0;$("gate").value=p[3];$("gateValue").textContent=p[3]+" counts";for(const id of ["enabled","gate","apply","reboot"])$(id).disabled=false;$("connect").textContent="已连接";$("connect").disabled=true;status("已连接 · 滤波配置已读取","ok");}
+$("connect").addEventListener("click",async()=>{try{await connect();}catch(e){status(e.message,"err");}});
+$("gate").addEventListener("input",()=>{$("gateValue").textContent=$("gate").value+" counts";});
+$("apply").addEventListener("click",async()=>{try{$("apply").disabled=true;const enabled=$("enabled").checked?1:0,gate=Number($("gate").value);const set=await request(CMD.SET,[GROUP_FILTER,enabled,gate,0,0]);if(set.length<2||set[1]!==0)throw Error("参数写入失败");const save=await request(CMD.SAVE);if(save[0]!==0)throw Error("Flash 保存失败");status("设置已生效并保存到主板","ok");}catch(e){status(e.message,"err");}finally{$("apply").disabled=false;}});
+$("reboot").addEventListener("click",async()=>{try{await request(CMD.REBOOT,[0x52]);status("设备正在重启回到游戏模式…","ok");}catch(e){status(e.message,"err");}});
+</script></body></html>
