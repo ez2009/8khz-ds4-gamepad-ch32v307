@@ -236,6 +236,13 @@ typedef struct __attribute__((packed)) {
     uint8_t reserved[3];                // 保留字节，必须为 0
 } ProfileAdvancedConfig;                // 4 字节
 
+#define JOYSTICK_FILTER_NOISE_GATE_MAX 32U
+typedef struct __attribute__((packed)) {
+    uint8_t enable;
+    uint8_t noise_gate_counts;
+    uint8_t reserved[2];
+} JoystickFilterConfig;                 // Group 16，全局摇杆滤波设置
+
 //--------------------------------------------------------------------+
 // 配置组描述符
 //--------------------------------------------------------------------+
@@ -395,6 +402,7 @@ extern MacroSlotConfig g_macroSlots[MACRO_SLOT_COUNT];
 extern SystemGlobalConfig    g_systemGlobal;    // 全局层：激活配置号 + 盲切开关
 extern ProfileMetaConfig     g_profileMeta;     // 当前激活配置的自定义名称
 extern ProfileAdvancedConfig g_profileAdvanced; // 当前激活配置的高级运行时策略（JIT 开关）
+extern JoystickFilterConfig g_joystickFilter;
 
 //出厂默认映射表：gamepad.c 在配置组不可用时用它回落，保证"配置异常也不会没按键"
 extern const ButtonMapConfig buttonMapDefault;
