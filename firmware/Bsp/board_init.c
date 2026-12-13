@@ -31,16 +31,21 @@ __attribute__((interrupt)) void USBHS_IRQHandler(void) {
   const uint8_t int_flag   = USBHSD->INT_FG;
   const uint8_t int_status = USBHSD->INT_ST;
 
-  tusb_int_handler(BOARD_TUD_RHPORT, true);
-
-  // 仅在 HID 模式下监听 EP1 IN（手柄上报端点）ACK，驱动数字 PLL 晚装填；
-  // CDC 模式下 EP1 IN 为 Notify 端点，直接跳过。
-  if ((current_mode == USB_MODE_HID) &&
+  // 在 TinyUSB ISR 分发前锁存 ACK 时间戳，避免协议栈处理耗时及其抖动污染 PLL 相位。
+  // JIT 后续仍会读取当前 CNT 计算剩余装填时间，故不会把 ISR 耗时错误地加到定时器延迟上。
+  const bool ep1_in_ack =
+      (current_mode == USB_MODE_HID) &&
       ((int_flag & USBHS_TRANSFER_FLAG) != 0u) &&
       ((int_status & MASK_UIS_TOKEN) == USBHS_TOKEN_PID_IN) &&
-      ((int_status & MASK_UIS_ENDP) == 1u)) {
+      ((int_status & MASK_UIS_ENDP) == 1u);
+  const uint16_t ep1_ack_time_us = ep1_in_ack ? (uint16_t)TIM2->CNT : 0u;
+
+  tusb_int_handler(BOARD_TUD_RHPORT, true);
+
+  // CDC 模式下 EP1 IN 为 Notify 端点，不参与 HID 的 JIT 锁相。
+  if (ep1_in_ack) {
     LAT_PROBE_ON_EP1_IN_ACK();
-    usb_jit_on_ep1_in_complete();
+    usb_jit_on_ep1_in_complete_at(ep1_ack_time_us);
   }
   #endif
 }
