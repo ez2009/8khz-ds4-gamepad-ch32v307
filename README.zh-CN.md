@@ -144,3 +144,62 @@ docs/                 项目文档
 - **软件与固件（Software / Firmware）**：采用 [GPL-3.0](LICENSE) 协议开源。衍生作品必须同样以 GPL-3.0 协议开源。
 - **硬件与结构（Hardware / PCB / 3D Models）**：采用 [CERN-OHL-S v2](hardware/LICENSE) 协议开源。
 - **免责声明**：本项目仅供个人技术学习与研究使用，与 Sony Interactive Entertainment 无任何关联。DualShock、PlayStation 等商标归其各自所有者所有。本项目不包含任何官方提取的私有密钥或受版权保护的固件文件。
+
+---
+
+## 8. 极限性能固件：编译选项、使用与验证
+
+本 fork 在原有 v0.2.0 架构上增加了 USB ACK 相位捕获、ADC DMA 超时恢复，以及可关闭的低延迟摇杆噪声门。**这不是已完成硬件实测的性能认证**；最终延迟、抖动和稳定性必须按本节方法在实际板卡上验证。
+
+### 8.1 当前默认行为
+
+| 项目 | 默认值 / 行为 | 说明 |
+|---|---|---|
+| USB 回报率 | 配置器选择，最高 8000 Hz | 8 kHz 的 USB 帧间隔为 125 µs，不等于 ADC 采样率 |
+| USB JIT | 沿用每配置槽位的 JIT 开关 | 建议先在直连主板的 USB 高速主机口测试；兼容性异常时关闭 JIT |
+| ADC | ADC1 + ADC2 规则同步、DMA1 Normal | 保留 12 MHz ADCCLK 与当前采样时间，不以牺牲精度换取纸面速度 |
+| ADC 超时 | 50 µs | 超时后禁用 DMA 请求、停止并重新使能 ADC，丢弃异常扫描，沿用上一组完整有效样本 |
+| 摇杆噪声门 | 默认开启，门限 2 ADC counts | 仅压制相对当前输出不超过 2 counts 的微小变化；超过门限立即通过，不做移动平均 |
+| 校准 | 使用未滤波 ADC 样本 | 校准期间噪声门旁路，避免改变校准极值与中心值 |
+
+### 8.2 如何关闭摇杆自适应滤波
+
+滤波开关是编译期选项，不会改变 Flash 配置结构、MSP 数据包长度或旧配置兼容性。打开 firmware/Driver/joystick/joystick.h，找到：
+
+```c
+#define JOYSTICK_FILTER_ENABLE 1
+```
+
+- 保持 1：启用低延迟自适应噪声门（默认）。
+- 改成 0：完全旁路滤波，直接把 ADC 原始样本送入摇杆映射。
+- JOYSTICK_FILTER_NOISE_GATE_COUNTS 默认是 2u；如需调整，建议只在完成原始模式基准测试后尝试 1u 或 3u，不要一开始就加大门限。
+
+也可以在编译器预处理宏中定义 JOYSTICK_FILTER_ENABLE=0 覆盖头文件默认值。修改后必须完整重新编译并重新烧录固件。网页配置器无需改动。
+
+### 8.3 编译与烧录本 fork
+
+```bash
+git clone --recursive https://github.com/ez2009/8khz-ds4-gamepad-ch32v307.git
+cd 8khz-ds4-gamepad-ch32v307/firmware/obj
+make -B all
+```
+
+也可以用 MounRiver Studio 打开 firmware/ 工程，选择 Release/obj 配置并执行 Clean，再 Build。烧录前确认产物来自本 fork 的当前 master，不要误用原作者仓库或旧版在线固件。
+
+烧录流程仍与第 1、4 节相同：BOOT0 拨到 1 → WebUSB/WCH-Link 烧录 → BOOT0 拨回 0 → 重新上电。首次升级建议保留原配置备份。
+
+### 8.4 推荐的性能测试顺序
+
+1. 先用默认固件，关闭 JIT，记录 1000 Hz、8000 Hz 两组基线。
+2. 开启 JIT，使用同一 USB 端口、线材、主机和采样参数重复测试。
+3. 分别测试滤波开启与关闭；每种状态至少采集 10 秒，建议再做 30 分钟连续运行。
+4. 摇杆与按键分开测量，记录平均值、P99、P99.9、最大值、USB ACK 间隔、NAK/丢帧和 JIT late-miss。
+5. 不要只比较平均延迟：如果平均值下降但 P99.9、最大值或丢帧恶化，不应视为优化成功。
+
+逻辑分析仪脚本、接线、采集和报告命令见 [延迟基准测试工具说明](tools/latency_benchmark/README.md)。测试时按该文档配置 LAT_PROBE_ENABLE；测试完成后务必恢复为 0，避免探针占用扩展按键 GPIO。
+
+### 8.5 PCB 下一版优化说明
+
+当前公开硬件仍是 v0.2.0。固件优化不会自动改变现有 PCB。下一版 PCB 的模拟输入、电源回流、去耦、USB 高速差分线与阻抗规则检查清单见 [硬件 v0.3.0 工程变更说明](hardware/v0.3.0/README.md)。
+
+**重要：** 在没有完成原理图/PCB 工程逐网检查、DRC、阻抗计算、打样和实测前，不应把 v0.2.0 Gerber 标注为“已完成极限优化”。本仓库不会通过 README 宣称未经测量的延迟数字或稳定性指标。
