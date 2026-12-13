@@ -138,3 +138,62 @@ docs/                 Project documentation
 - **Software / Firmware**: [GPL-3.0](LICENSE). Derivative works must also be open-sourced under GPL-3.0.
 - **Hardware / PCB / 3D Models**: [CERN-OHL-S v2](hardware/LICENSE).
 - **Disclaimer**: For personal technical learning and research only; not affiliated with Sony Interactive Entertainment. DualShock and PlayStation are trademarks of their respective owners. No official private keys or copyrighted firmware files are included.
+
+---
+
+## 8. Performance Firmware: Options, Usage & Validation
+
+This fork adds USB ACK phase capture, ADC DMA timeout recovery, and an optional low-latency joystick noise gate on top of the v0.2.0 architecture. **These changes are not a hardware performance certification**; latency, jitter, and long-term stability must be measured on the actual board.
+
+### 8.1 Default behavior
+
+| Item | Default / behavior | Notes |
+|---|---|---|
+| USB polling | Configurator-selectable, up to 8000 Hz | 8 kHz means a 125 µs USB interval, not an ADC sample rate |
+| USB JIT | Existing per-profile JIT switch | Test on a direct high-speed host port first; disable JIT if a host/hub shows compatibility issues |
+| ADC | ADC1 + ADC2 regular simultaneous, DMA1 Normal | Keeps the existing 12 MHz ADC clock and sample time; no paper-only speedup at the cost of accuracy |
+| ADC timeout | 50 µs | On timeout, DMA requests are disabled, ADCs are restarted, the incomplete scan is discarded, and the last complete sample is retained |
+| Stick noise gate | Enabled by default, 2 ADC counts | Suppresses only tiny changes within 2 counts of the current output; larger movement passes immediately; no moving average |
+| Calibration | Uses unfiltered ADC samples | The noise gate is bypassed during calibration |
+
+### 8.2 Disable adaptive stick filtering
+
+The filter is a compile-time option. It does not change Flash configuration layout, MSP packet sizes, or compatibility with existing saved profiles. Open firmware/Driver/joystick/joystick.h and locate:
+
+```c
+#define JOYSTICK_FILTER_ENABLE 1
+```
+
+- Keep 1 to enable the low-latency adaptive noise gate (default).
+- Set to 0 to bypass filtering and map raw ADC samples directly.
+- JOYSTICK_FILTER_NOISE_GATE_COUNTS defaults to 2u. Only consider 1u or 3u after measuring the raw-mode baseline.
+
+You may also define JOYSTICK_FILTER_ENABLE=0 in compiler preprocessor symbols to override the header default. Perform a clean rebuild and flash the resulting firmware. No web configurator change is required.
+
+### 8.3 Build and flash this fork
+
+```bash
+git clone --recursive https://github.com/ez2009/8khz-ds4-gamepad-ch32v307.git
+cd 8khz-ds4-gamepad-ch32v307/firmware/obj
+make -B all
+```
+
+Alternatively, open firmware/ in MounRiver Studio, select the Release/obj configuration, run Clean, then Build. Make sure the firmware artifact was built from this fork's current master, not the upstream repository or an older online release.
+
+The flashing sequence remains: BOOT0 to 1 → flash via WebUSB/WCH-Link → BOOT0 to 0 → power-cycle. Back up existing configuration before the first upgrade.
+
+### 8.4 Recommended performance test sequence
+
+1. Establish a baseline with JIT disabled at 1000 Hz and 8000 Hz.
+2. Enable JIT and repeat with the same host, port, cable, and capture settings.
+3. Compare filtering enabled and disabled. Capture at least 10 seconds per state; also run a 30-minute stability test.
+4. Measure stick and button latency separately. Record average, P99, P99.9, maximum, USB ACK intervals, NAK/drop counts, and JIT late misses.
+5. Do not judge by average latency alone. A lower average with worse P99.9, maximum latency, or dropped reports is not a successful optimization.
+
+See the [latency benchmark guide](tools/latency_benchmark/README.md) for probe wiring, capture, and report commands. Enable LAT_PROBE_ENABLE only during measurement and restore it to 0 afterward so the probe does not reserve extended-button GPIO pins.
+
+### 8.5 Next PCB revision
+
+The published hardware remains v0.2.0; firmware changes do not modify the existing PCB. The analog-input, power-return, decoupling, USB high-speed routing, and impedance review checklist for the next revision is documented in [Hardware v0.3.0 engineering notes](hardware/v0.3.0/README.md).
+
+**Important:** Do not label v0.2.0 Gerbers as “fully optimized” before schematic/PCB net review, DRC, impedance verification, fabrication, and physical measurements are complete. This repository does not claim latency or stability figures that have not been measured.
