@@ -199,14 +199,6 @@ make -B all
 
 下一版主板增加独立 **BL** 瞬时按键：拔掉 USB，按住 BL 后插入 USB，即进入 CH32V307 ROM ISP；网页配置器通过 WebUSB 连接并完成擦除、烧录、校验。烧录完成后拔线、松开 BL，再插入即可正常启动。该按键是 v0.3.0 的硬件改版要求，**当前 v0.2.0 板卡尚未具备此按键**；在完成可编辑 EDA 工程改版和实测前，不要把它当作现有板卡功能。
 
-## 10. 轻量网页控制面板
-
-新增 `web-configurator/index.html`，提供独立的摇杆滤波开关、0–32 counts 门限、立即应用、Flash 保存和重启回游戏模式。页面使用 WebHID 发送项目已有的 `P1NKCDC!` 软切命令，再通过 Web Serial 与 CDC/MSP 通信；无需 CMD。
-
-使用条件：桌面 Chrome/Edge、HTTPS 页面、固件已包含 Group 16。若部署到 GitHub Pages，请在仓库 Settings → Pages 中选择部署源后访问 `/web-configurator/`。初次连接需分别授权 HID 手柄和 CDC 串口设备。
-
-完整配置器（宏、按键映射、配置槽、固件升级）仍使用项目原有 configurator 子模块；轻量页面只负责本次新增的滤波功能。网页固件升级需设备进入 WCH ROM ISP，v0.3.0 新板计划使用 BL 键进入。
-
 ### 8.6 PCB 下一版优化说明
 
 当前公开硬件仍是 v0.2.0。固件优化不会自动改变现有 PCB。下一版 PCB 的模拟输入、电源回流、去耦、USB 高速差分线与阻抗规则检查清单见 [硬件 v0.3.0 工程变更说明](hardware/v0.3.0/README.md)。
@@ -225,3 +217,13 @@ make -B all
 - 修改后调用 `MSP_CMD_CONFIG_SAVE (0x12)` 保存到全局 A/B Flash 区，断电保留。
 
 轻量网页面板已接入配置组 16，可读取、修改并保存参数。首次使用仍需先烧录包含 Group 16 的新固件。
+
+
+## 10. 轻量网页控制面板
+
+新增 `web-configurator/index.html`，提供独立的摇杆滤波开关、0–32 counts 门限、立即应用、Flash 保存和重启回游戏模式。页面使用 WebHID 发送项目已有的 `P1NKCDC!` 软切命令，再通过 Web Serial 与 CDC/MSP 通信；无需 CMD。
+
+使用条件：桌面 Chrome/Edge、HTTPS 页面、固件已包含 Group 16。若部署到 GitHub Pages，请在仓库 Settings → Pages 中选择部署源后访问 `/web-configurator/`。初次连接需分别授权 HID 手柄和 CDC 串口设备。
+
+完整配置器（宏、按键映射、配置槽、固件升级）仍使用项目原有 configurator 子模块；轻量页面只负责本次新增的滤波功能。网页固件升级需设备进入 WCH ROM ISP，v0.3.0 新板计划使用 BL 键进入。
+
