@@ -223,7 +223,7 @@ make -B all
 
 新增 `web-configurator/index.html`，提供独立的摇杆滤波开关、0–32 counts 门限、立即应用、Flash 保存和重启回游戏模式。页面使用 WebHID 发送项目已有的 `P1NKCDC!` 软切命令，再通过 Web Serial 与 CDC/MSP 通信；无需 CMD。
 
-使用条件：桌面 Chrome/Edge、HTTPS 页面、固件已包含 Group 16。若部署到 GitHub Pages，请在仓库 Settings → Pages 中选择部署源后访问 `/web-configurator/`。初次连接需分别授权 HID 手柄和 CDC 串口设备。
+使用条件：桌面 Chrome/Edge、HTTPS 页面、固件已包含 Group 16。若部署到 GitHub Pages，请在仓库 Settings → Pages 中选择部署源后访问 `/web-configurator/`。首次连接分两步：第一次点击授权 DS4 HID 并切换到 CDC 模式；设备重新枚举后，再点击一次按钮并在串口窗口选择 `DS4 Configurator (0331:0001)`。这样可避免连续弹出两种 USB 权限窗口时浏览器丢失用户手势。
 
 完整配置器（宏、按键映射、配置槽、固件升级）仍使用项目原有 configurator 子模块；轻量页面只负责本次新增的滤波功能。网页固件升级需设备进入 WCH ROM ISP，v0.3.0 新板计划使用 BL 键进入。
 
