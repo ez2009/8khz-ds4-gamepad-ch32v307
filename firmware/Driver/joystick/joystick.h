@@ -12,6 +12,19 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+/*
+ * 低延迟自适应摇杆噪声门：
+ * 1 = 启用；0 = 完全旁路，直接使用 ADC 原始样本。
+ * 小于等于阈值的微小抖动保持上一输出；超过阈值的移动立即通过，
+ * 不使用移动平均，不引入固定采样帧数的拖尾。
+ */
+#ifndef JOYSTICK_FILTER_ENABLE
+#define JOYSTICK_FILTER_ENABLE 1
+#endif
+#ifndef JOYSTICK_FILTER_NOISE_GATE_COUNTS
+#define JOYSTICK_FILTER_NOISE_GATE_COUNTS 2u
+#endif
+
 //--------------------------------------------------------------------+
 // 数据结构
 //--------------------------------------------------------------------+
