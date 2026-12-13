@@ -78,6 +78,7 @@ _Static_assert(sizeof(SystemGlobalConfig) == 4U,
                "SystemGlobalConfig 布局漂移（应为 4 字节：active_profile + shortcut + reserved[2]）");
 _Static_assert(sizeof(ProfileMetaConfig) == CONFIG_PROFILE_NAME_MAX,
                "ProfileMetaConfig 布局漂移（应为 32 字节：name[32]）");
+_Static_assert(sizeof(JoystickFilterConfig) == 4U, "JoystickFilterConfig must be 4 bytes");
 _Static_assert(sizeof(ProfileAdvancedConfig) == 4U,
                "ProfileAdvancedConfig 布局漂移（应为 4 字节：jit_enable + reserved[3]）");
 
@@ -114,6 +115,7 @@ MacroSlotConfig g_macroSlots[MACRO_SLOT_COUNT];
 SystemGlobalConfig    g_systemGlobal;    // 全局层：激活配置号 + 盲切总开关
 ProfileMetaConfig     g_profileMeta;     // 当前激活配置的自定义名称
 ProfileAdvancedConfig g_profileAdvanced; // 当前激活配置的高级运行时策略（JIT 开关）
+JoystickFilterConfig g_joystickFilter;
 
 //--------------------------------------------------------------------+
 // 当前激活配置号（RAM 镜像）
@@ -219,6 +221,12 @@ static const SystemGlobalConfig systemGlobalDefault = {
 static const ProfileAdvancedConfig profileAdvancedDefault = {
     .jit_enable = 1U,
     .reserved   = { 0U, 0U, 0U },
+};
+
+static const JoystickFilterConfig joystickFilterDefault = {
+    .enable = JOYSTICK_FILTER_ENABLE ? 1U : 0U,
+    .noise_gate_counts = JOYSTICK_FILTER_NOISE_GATE_COUNTS,
+    .reserved = { 0U, 0U },
 };
 
 //各槽位的默认配置名（UTF-8，与 "配置 N" 一致）
@@ -406,6 +414,15 @@ static bool validate_profile_meta(const void *data){
 
     return (m.name[0] != '\0') &&
            (m.name[CONFIG_PROFILE_NAME_MAX - 1U] == '\0');
+}
+
+//Group 16：滤波开关 0/1，门限 0..32，保留字节必须为 0。
+static bool validate_joystick_filter(const void *data){
+    if (data == NULL) return false;
+    JoystickFilterConfig f;
+    memcpy(&f, data, sizeof(f));
+    return (f.enable <= 1U) && (f.noise_gate_counts <= JOYSTICK_FILTER_NOISE_GATE_MAX) &&
+           (f.reserved[0] == 0U) && (f.reserved[1] == 0U);
 }
 
 //高级运行时策略（Group 15）：jit_enable 只允许 0/1，保留字节必须全 0
@@ -902,7 +919,7 @@ void config_init(void){
 
     //--------------------------------------------------------------------+
     // 注册顺序 = 同层内的 TLV 序列化顺序，务必保持：
-    //   全局层：Group 1 → Group 3 → Group 13
+    //   全局层：Group 1 → Group 3 → Group 13 → Group 16
     //   配置层：Group 14 → Group 2 → Group 4 → Group 5 ~ 12（8 组宏固定尾段）
     // 前段刻意紧凑，方便将来在"尾段宏之前"插入新的配置组；宏放最后，是因为
     // 空槽会被跳过，跳过时空洞只出现在流末尾，不会在中间留下断档。
@@ -921,6 +938,9 @@ void config_init(void){
                     CONFIG_LAYER_GLOBAL, sizeof(SystemGlobalConfig),
                     &g_systemGlobal, &systemGlobalDefault, "system_global",
                     validate_system_global);
+    config_register(CONFIG_GROUP_JOYSTICK_FILTER, 1U, CONFIG_LAYER_GLOBAL,
+                    sizeof(JoystickFilterConfig), &g_joystickFilter,
+                    &joystickFilterDefault, "joystick_filter", validate_joystick_filter);
 
     //--- 独立配置层（前段）
     //  Group 14 的默认值指向可变的 profileMetaDefault，因此 config_reset(14)
