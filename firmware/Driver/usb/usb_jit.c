@@ -221,7 +221,7 @@ void usb_jit_on_ep1_in_complete_at(uint16_t ack_time_us)
     if (!s_locked || (period16 != s_locked_period_us))
     {
         //首次锁相、开启 JIT 或回报率切档：以本次 ACK 为相位原点并复位 8kHz 自适应窗口
-        s_anchor_us        = now;
+        s_anchor_us        = ack_now;
         s_locked_period_us = period16;
         s_relax_cnt        = 0u;
         s_8k_margin_us     = USB_JIT_8K_MARGIN_US;
@@ -300,7 +300,7 @@ void usb_jit_on_ep1_in_complete_at(uint16_t ack_time_us)
         else if (err < 0)
         {
             //早到：立即贴齐最小相位，绝不因滞后错过下一帧 IN 令牌
-            s_anchor_us = now;
+            s_anchor_us = ack_now;
             s_relax_cnt = 0u;
         }
         else
