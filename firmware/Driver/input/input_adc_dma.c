@@ -150,11 +150,30 @@ static void input_adc_dma_wait_done(void)
 
     if (completed)
     {
+        // DMA TC 是唯一提交条件；屏障后一次性复制完整扫描，调用方永远不会看到半帧。
         __asm volatile("" ::: "memory");
         for (uint8_t rank = 0u; rank < INPUT_ADC_RANK_COUNT; rank++)
         {
             s_last_valid_buf[rank] = s_dma_buf[rank];
         }
+    }
+    else
+    {
+        // 超时恢复：不能只清 pending。若 ADC/DMA 仍在运行，下一帧重装 DMA 时可能
+        // 接收到上一帧迟到的请求，造成 Rank 错位或旧样本覆盖新样本。
+        ADC_DMACmd(ADC1, DISABLE);
+        DMA_Cmd(DMA1_Channel1, DISABLE);
+        DMA_ClearFlag(DMA1_FLAG_GL1);
+
+        // 关闭并重新使能 ADC，终止可能仍在进行的规则组转换；配置序列保持不变。
+        ADC_Cmd(ADC1, DISABLE);
+        ADC_Cmd(ADC2, DISABLE);
+        (void)ADC1->RDATAR;
+        (void)ADC2->RDATAR;
+        ADC1->STATR = 0u;
+        ADC2->STATR = 0u;
+        ADC_Cmd(ADC1, ENABLE);
+        ADC_Cmd(ADC2, ENABLE);
     }
 }
 
@@ -279,11 +298,8 @@ void input_adc_dma_trigger(void)
     ADC1->STATR = 0u;
     ADC2->STATR = 0u;
 
-    //触发前清零落地缓冲（超时兜底由 s_last_valid_buf 承担，不会把 0 暴露给调用方）
-    for (uint8_t rank = 0u; rank < INPUT_ADC_RANK_COUNT; rank++)
-    {
-        s_dma_buf[rank] = 0u;
-    }
+    // 不清零 DMA 缓冲：只有 DMA TC 后才复制到有效样本缓存，未完成/超时数据不会对外可见。
+    // 省去每帧的缓冲写入；超时由 s_last_valid_buf 回退并执行 ADC/DMA 恢复。
 
     DMA_Cmd(DMA1_Channel1, DISABLE);
     DMA_ClearFlag(DMA1_FLAG_GL1);
