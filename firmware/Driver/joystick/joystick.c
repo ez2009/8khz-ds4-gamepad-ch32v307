@@ -83,10 +83,8 @@ typedef struct{
 static CalibState calib_state;
 static JoystickOutput joy_out;
 static uint16_t raw_logical[4]; //4轴逻辑原始值（取反后）
-#if JOYSTICK_FILTER_ENABLE
 static uint16_t filter_logical[4]; //滤波后值：仅抑制微小 ADC 抖动，快速移动立即通过
 static bool filter_seeded[4];
-#endif
 static uint16_t track_min[4];
 static uint16_t track_center[4];
 static uint16_t track_max[4];
@@ -98,10 +96,9 @@ static AxisScaleCache axis_cache[4];     //各轴 Q16 倒数乘法缓存（消�
 // 内部函数
 //--------------------------------------------------------------------+
 
-#if JOYSTICK_FILTER_ENABLE
 //自适应噪声门：以当前输出为基准判断微小噪声；越过门限立即采用新样本。
 //相较 EMA/滑动平均没有固定帧延迟；缓慢移动累计越过门限后也会继续更新。
-static uint16_t joystick_filter_axis(uint8_t axis, uint16_t raw)
+static uint16_t joystick_filter_axis(uint8_t axis, uint16_t raw, uint8_t gate)
 {
     if (!filter_seeded[axis])
     {
@@ -113,13 +110,12 @@ static uint16_t joystick_filter_axis(uint8_t axis, uint16_t raw)
     uint16_t previous = filter_logical[axis];
     uint16_t delta = (raw >= previous) ? (uint16_t)(raw - previous)
                                        : (uint16_t)(previous - raw);
-    if (delta > JOYSTICK_FILTER_NOISE_GATE_COUNTS)
+    if (delta > gate)
     {
         filter_logical[axis] = raw;
     }
     return filter_logical[axis];
 }
-#endif
 
 //读取一个轴的逻辑原始值（取反后）
 static uint16_t joystick_read_axis(uint8_t axis, const JoystickData *raw){
@@ -372,10 +368,8 @@ void joystick_init(void){
     calib_state = CALIB_IDLE;
     memset(&joy_out, 0, sizeof(joy_out));
     memset(axis_cache, 0, sizeof(axis_cache));
-#if JOYSTICK_FILTER_ENABLE
     memset(filter_logical, 0, sizeof(filter_logical));
     memset(filter_seeded, 0, sizeof(filter_seeded));
-#endif
 }
 
 //摇杆进程
@@ -384,6 +378,7 @@ void joystick_process(void){
     //热路径直接读全局工作集（RAM 地址不变），省去每帧 2 次 config_get() 线性查表
     const JoystickCalibConfig *calib    = &g_joystickCalib;
     const GamepadSettings     *settings = &g_gamepadSettings;
+    const JoystickFilterConfig *filter = &g_joystickFilter;
 
     input_read_joystick(&raw);
 
@@ -396,17 +391,12 @@ void joystick_process(void){
 
         //校准期间旁路滤波；正常游戏时只抑制极小噪声，超过门限立即响应。
         uint16_t mapped_raw = v;
-#if JOYSTICK_FILTER_ENABLE
-        if (calib_state == CALIB_IDLE)
-        {
-            mapped_raw = joystick_filter_axis(a, v);
-        }
-        else
-        {
+        if (filter->enable && calib_state == CALIB_IDLE) {
+            mapped_raw = joystick_filter_axis(a, v, filter->noise_gate_counts);
+        } else {
             filter_logical[a] = v;
             filter_seeded[a] = true;
         }
-#endif
 
         //死区外满量程映射
         uint16_t out;
