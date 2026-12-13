@@ -208,6 +208,16 @@ make -B all
 
 **重要：** 在没有完成原理图/PCB 工程逐网检查、DRC、阻抗计算、打样和实测前，不应把 v0.2.0 Gerber 标注为“已完成极限优化”。本仓库不会通过 README 宣称未经测量的延迟数字或稳定性指标。
 
+
+
+## 10. 轻量网页控制面板
+
+新增 `web-configurator/index.html`，提供独立的摇杆滤波开关、0–32 counts 门限、立即应用、Flash 保存和重启回游戏模式。页面使用 WebHID 发送项目已有的 `P1NKCDC!` 软切命令，再通过 Web Serial 与 CDC/MSP 通信；无需 CMD。
+
+使用条件：桌面 Chrome/Edge、HTTPS 页面、固件已包含 Group 16。若部署到 GitHub Pages，请在仓库 Settings → Pages 中选择部署源后访问 `/web-configurator/`。初次连接需分别授权 HID 手柄和 CDC 串口设备。
+
+完整配置器（宏、按键映射、配置槽、固件升级）仍使用项目原有 configurator 子模块；轻量页面只负责本次新增的滤波功能。网页固件升级需设备进入 WCH ROM ISP，v0.3.0 新板计划使用 BL 键进入。
+
 ## 9. 网页端摇杆滤波控制（Group 16）
 
 固件新增全局配置组 **16（Joystick Filter）**，通过现有 MSP/CDC 配置协议读写：
