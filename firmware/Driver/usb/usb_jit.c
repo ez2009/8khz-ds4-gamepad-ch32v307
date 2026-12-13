@@ -184,7 +184,7 @@ void usb_jit_reset(void)
 // EP1 IN 完成：数字 PLL 更新相位并启动 TIM4 精确晚装填（8kHz~250Hz 通用）
 //--------------------------------------------------------------------+
 
-void usb_jit_on_ep1_in_complete(void)
+void usb_jit_on_ep1_in_complete_at(uint16_t ack_time_us)
 {
     //当前配置槽位关闭 JIT（兼容模式）：确保 TIM4 处于停用态并立即返回，零 TIM4 中断
     if (!config_is_jit_enabled())
@@ -215,7 +215,8 @@ void usb_jit_on_ep1_in_complete(void)
     }
 
     uint16_t period16 = (uint16_t)period_us;
-    uint16_t now      = (uint16_t)TIM2->CNT;
+    uint16_t ack_now  = ack_time_us;              // USBHS ISR 入口捕获的真实 ACK 时刻
+    uint16_t now      = (uint16_t)TIM2->CNT;      // 当前时刻：用于补偿 TinyUSB ISR 处理耗时
 
     if (!s_locked || (period16 != s_locked_period_us))
     {
@@ -234,7 +235,7 @@ void usb_jit_on_ep1_in_complete(void)
         //8kHz AIMD 自适应防 NAK 裕量（仅高速总线 8kHz 档生效，全速口跳过防误判）
         if ((period16 <= USB_JIT_MIN_PERIOD_US) && is_hs)
         {
-            uint16_t dt = (uint16_t)(now - s_last_ack_us);
+            uint16_t dt = (uint16_t)(ack_now - s_last_ack_us);
             if ((dt >= USB_JIT_8K_NAK_DT_MIN_US) && (dt <= USB_JIT_8K_NAK_DT_MAX_US))
             {
                 //疑似单/多微帧 NAK（180~600us，覆盖连续 1~3 个微帧）
@@ -282,7 +283,7 @@ void usb_jit_on_ep1_in_complete(void)
         }
 
         uint16_t expected = (uint16_t)(s_anchor_us + period16);
-        int16_t  err      = (int16_t)(now - expected);
+        int16_t  err      = (int16_t)(ack_now - expected);
 
         int16_t max_err = (int16_t)(period16 >> 1);
         if (max_err > 60)
@@ -293,7 +294,7 @@ void usb_jit_on_ep1_in_complete(void)
         if ((err < -max_err) || (err > max_err))
         {
             //失锁（丢帧 / 主机挂起恢复 / 全速降级）：立即重新贴齐
-            s_anchor_us = now;
+            s_anchor_us = ack_now;
             s_relax_cnt = 0u;
         }
         else if (err < 0)
@@ -330,7 +331,7 @@ void usb_jit_on_ep1_in_complete(void)
     uint16_t next_in = (uint16_t)(s_anchor_us + period16);
     int16_t  delay   = (int16_t)(next_in - now) - (int16_t)margin;
 
-    s_last_ack_us = now;
+    s_last_ack_us = ack_now;
     s_pack_due    = false;
 
     if (delay <= 2)
