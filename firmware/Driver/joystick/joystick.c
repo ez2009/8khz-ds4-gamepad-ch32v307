@@ -83,6 +83,10 @@ typedef struct{
 static CalibState calib_state;
 static JoystickOutput joy_out;
 static uint16_t raw_logical[4]; //4轴逻辑原始值（取反后）
+#if JOYSTICK_FILTER_ENABLE
+static uint16_t filter_logical[4]; //滤波后值：仅抑制微小 ADC 抖动，快速移动立即通过
+static bool filter_seeded[4];
+#endif
 static uint16_t track_min[4];
 static uint16_t track_center[4];
 static uint16_t track_max[4];
@@ -93,6 +97,29 @@ static AxisScaleCache axis_cache[4];     //各轴 Q16 倒数乘法缓存（消�
 //--------------------------------------------------------------------+
 // 内部函数
 //--------------------------------------------------------------------+
+
+#if JOYSTICK_FILTER_ENABLE
+//自适应噪声门：以当前输出为基准判断微小噪声；越过门限立即采用新样本。
+//相较 EMA/滑动平均没有固定帧延迟；缓慢移动累计越过门限后也会继续更新。
+static uint16_t joystick_filter_axis(uint8_t axis, uint16_t raw)
+{
+    if (!filter_seeded[axis])
+    {
+        filter_logical[axis] = raw;
+        filter_seeded[axis] = true;
+        return raw;
+    }
+
+    uint16_t previous = filter_logical[axis];
+    uint16_t delta = (raw >= previous) ? (uint16_t)(raw - previous)
+                                       : (uint16_t)(previous - raw);
+    if (delta > JOYSTICK_FILTER_NOISE_GATE_COUNTS)
+    {
+        filter_logical[axis] = raw;
+    }
+    return filter_logical[axis];
+}
+#endif
 
 //读取一个轴的逻辑原始值（取反后）
 static uint16_t joystick_read_axis(uint8_t axis, const JoystickData *raw){
@@ -345,6 +372,10 @@ void joystick_init(void){
     calib_state = CALIB_IDLE;
     memset(&joy_out, 0, sizeof(joy_out));
     memset(axis_cache, 0, sizeof(axis_cache));
+#if JOYSTICK_FILTER_ENABLE
+    memset(filter_logical, 0, sizeof(filter_logical));
+    memset(filter_seeded, 0, sizeof(filter_seeded));
+#endif
 }
 
 //摇杆进程
@@ -360,8 +391,22 @@ void joystick_process(void){
         uint16_t v = joystick_read_axis(a, &raw);
         raw_logical[a] = v;
 
-        //校准跟踪：仅在 CALIB_TRACKING 下累积极值，其余状态是空操作
+        //校准始终使用未滤波 ADC 样本，避免滤波改变 min/center/max 的测量结果。
         joystick_calib_update(a, v);
+
+        //校准期间旁路滤波；正常游戏时只抑制极小噪声，超过门限立即响应。
+        uint16_t mapped_raw = v;
+#if JOYSTICK_FILTER_ENABLE
+        if (calib_state == CALIB_IDLE)
+        {
+            mapped_raw = joystick_filter_axis(a, v);
+        }
+        else
+        {
+            filter_logical[a] = v;
+            filter_seeded[a] = true;
+        }
+#endif
 
         //死区外满量程映射
         uint16_t out;
@@ -373,7 +418,7 @@ void joystick_process(void){
                                                          : settings->deadzone_right;
             //轴向反转位：轴编号枚举 0=LX 1=LY 2=RX 3=RY 与掩码位序一一对应
             bool invert = (settings->invert_mask & (uint8_t)(1U << a)) != 0U;
-            out = joystick_map_axis(a, v, &calib->calib[a], dz, invert);
+            out = joystick_map_axis(a, mapped_raw, &calib->calib[a], dz, invert);
         }
         switch (a) {
             case AXIS_LX: joy_out.lx = out; break;
